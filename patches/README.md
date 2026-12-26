@@ -50,6 +50,7 @@ patches/
 │   ├── src--sys--fs--unix--dir.patch
 │   ├── src--sys--fs--unix.patch
 │   ├── src--sys--io--error--unix.patch
+│   ├── src--sys--net--connection--socket--mod.patch
 │   ├── src--sys--process--unix--common.patch
 │   ├── src--sys--random--linux.patch
 │   ├── src--sys--sync--futex--unix.patch
@@ -67,12 +68,21 @@ the target tree.
 
 The Cargo.toml patch contains a literal `@LIBC_COSMO_PATH@` placeholder
 for the libc dep path; `apply.sh` substitutes the real path at apply
-time so the patch file itself stays machine-independent.
+time so the patch file itself stays machine-independent. `apply.py`
+instead skips the version-specific Cargo hunk and rewrites every libc
+dependency in the std workspace version-agnostically, keeping backups
+for `revert.py`.
+
+`src--sys--net--connection--socket--mod.patch` disables the
+socket-creation `SOCK_NONBLOCK` flag under `cfg(cosmo)` because libc's
+`SOCK_NONBLOCK` is an `extern static` there (not usable in a `const`
+initializer); std falls back to its existing runtime
+`set_nonblocking(true)` call instead.
 
 ## Nightly targeted
 
 ```
-rustc 1.97.0-nightly (913e4bea8 2026-04-22)
+rustc 1.102.0-nightly (c7d5ba59d 2026-11-20)
 ```
 
 `$STD_ROOT` below always refers to:

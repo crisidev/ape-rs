@@ -2,7 +2,7 @@
 +++ b/library/std/Cargo.toml
 @@ -35,5 +35,3 @@
  [target.'cfg(not(all(windows, target_env = "msvc")))'.dependencies]
--libc = { version = "0.2.189", default-features = false, features = [
+-libc = { version = "0.2.191", default-features = false, features = [
 -    'rustc-dep-of-std',
 -], public = true }
 +libc = { path = "@LIBC_COSMO_PATH@", default-features = false, features = ["rustc-dep-of-std"], public = true }

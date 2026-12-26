@@ -62,11 +62,17 @@ def main():
         path = os.path.join(std_patches, name)
         cmd = [patch, "-d", std_root, "-p2", "--forward", "--batch", "-b"]
         if name == "Cargo.patch":
-            with open(path) as f:
-                content = f.read().replace("@LIBC_COSMO_PATH@", libc_cosmo.replace("\\", "/"))
-            proc = subprocess.run(cmd, input=content, text=True)
-        else:
-            proc = subprocess.run(cmd + ["-i", path])
+            # The libc version in std/Cargo.toml drifts between nightlies,
+            # breaking the literal hunk context. The version-agnostic rewrite
+            # pass below handles std/Cargo.toml along with the rest of the
+            # std workspace; just preserve a pristine backup for revert.py.
+            cargo_toml = os.path.join(std_root, "std", "Cargo.toml")
+            orig = cargo_toml + ".orig"
+            if not os.path.exists(orig):
+                shutil.copyfile(cargo_toml, orig)
+            print("deferred to libc path pass: Cargo.patch")
+            continue
+        proc = subprocess.run(cmd + ["-i", path])
         if proc.returncode != 0:
             print(f"failed: {name}", file=sys.stderr)
             return proc.returncode
@@ -105,6 +111,11 @@ def main():
                 text = f.read()
             new_text = pat.sub(rewrite, text)
             if new_text != text:
+                std_cargo = os.path.join(std_root, "std", "Cargo.toml")
+                if fpath != std_cargo:
+                    backup = fpath + ".orig-cosmo"
+                    if not os.path.exists(backup):
+                        shutil.copyfile(fpath, backup)
                 with open(fpath, "w", encoding="utf-8", newline="\n") as f:
                     f.write(new_text)
                 rel = os.path.relpath(fpath, std_root)

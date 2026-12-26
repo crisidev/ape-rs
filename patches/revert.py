@@ -62,6 +62,17 @@ def main():
             print(f"failed: {name}", file=sys.stderr)
             return proc.returncode
         print(f"reverted: {name}")
+
+    for dirpath, dirnames, filenames in os.walk(std_root):
+        dirnames[:] = [d for d in dirnames if d not in ("vendor", "tests")]
+        for fname in filenames:
+            if not fname.endswith(".orig-cosmo"):
+                continue
+            backup = os.path.join(dirpath, fname)
+            target = backup[: -len(".orig-cosmo")]
+            shutil.copyfile(backup, target)
+            rel = os.path.relpath(target, std_root)
+            print(f"reverted (from .orig-cosmo): {rel}")
     return 0
 
 
