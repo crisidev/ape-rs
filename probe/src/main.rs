@@ -363,6 +363,13 @@ fn cat10_cstr_osstr() {
 // Tests the libunwind stubs Justine added. Output depends on
 // RUST_BACKTRACE env var which we set explicitly.
 fn cat11_panic_backtrace() {
+    // With panic=abort (pinned in the cosmo target spec) there is no
+    // unwinding: an intentional panic aborts the process instead of
+    // returning from catch_unwind, so this category is a no-op there.
+    if cfg!(panic = "abort") {
+        println!("CAT11 panic skipped (panic=abort, no unwinding)");
+        return;
+    }
     // SAFETY: single-threaded context at this point in the probe.
     unsafe {
         std::env::set_var("RUST_BACKTRACE", "1");

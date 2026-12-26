@@ -39,8 +39,10 @@ patterns. Those need small rewrites.
 
 ```
 patches/
-├── apply.sh          # applies all patches to a sysroot
-├── revert.sh         # reverts via `patch -R`
+├── apply.sh          # applies all patches to a sysroot (POSIX)
+├── apply.py          # applies all patches to a sysroot (cross-platform)
+├── revert.sh         # reverts via `patch -R` (POSIX)
+├── revert.py         # reverts via `patch -R` (cross-platform)
 ├── std/              # one patch per modified std source file
 │   ├── Cargo.patch
 │   ├── src--os--unix--net--ancillary.patch
@@ -48,12 +50,14 @@ patches/
 │   ├── src--sys--fs--unix--dir.patch
 │   ├── src--sys--fs--unix.patch
 │   ├── src--sys--io--error--unix.patch
-│   ├── src--sys--pal--unix--futex.patch
-│   ├── src--sys--pal--unix--sync--condvar.patch
+│   ├── src--sys--net--connection--socket--mod.patch
 │   ├── src--sys--process--unix--common.patch
 │   ├── src--sys--random--linux.patch
+│   ├── src--sys--sync--futex--unix.patch
+│   ├── src--sys--thread--setname-best-effort.patch
 │   ├── src--sys--thread--unix.patch
 │   └── src--sys--time--unix.patch
+├── starship/         # workload-side build.rs patch
 └── README.md         # (this file)
 ```
 
@@ -64,12 +68,21 @@ the target tree.
 
 The Cargo.toml patch contains a literal `@LIBC_COSMO_PATH@` placeholder
 for the libc dep path; `apply.sh` substitutes the real path at apply
-time so the patch file itself stays machine-independent.
+time so the patch file itself stays machine-independent. `apply.py`
+instead skips the version-specific Cargo hunk and rewrites every libc
+dependency in the std workspace version-agnostically, keeping backups
+for `revert.py`.
+
+`src--sys--net--connection--socket--mod.patch` disables the
+socket-creation `SOCK_NONBLOCK` flag under `cfg(cosmo)` because libc's
+`SOCK_NONBLOCK` is an `extern static` there (not usable in a `const`
+initializer); std falls back to its existing runtime
+`set_nonblocking(true)` call instead.
 
 ## Nightly targeted
 
 ```
-rustc 1.97.0-nightly (913e4bea8 2026-04-22)
+rustc 1.102.0-nightly (c7d5ba59d 2026-11-20)
 ```
 
 `$STD_ROOT` below always refers to:
@@ -133,7 +146,7 @@ diff -u --label a/library/std/<path> --label b/library/std/<path> <orig> <curren
 
 This is a **prototype** — the rustup edits touch toolchain files, so
 they don't survive a `rustup update`, and moving to a new nightly
-requires re-applying all 9 patches. That's acceptable for the
+requires re-applying all std patches. That's acceptable for the
 investigation because the intent is to prove Strategy 2 works, not to
 ship a maintainable config.
 
@@ -149,3 +162,22 @@ The upstream version of this work would be:
 3. A PR to `jart/cosmopolitan` if any cosmo-side fixes are needed
    alongside — for our probe matrix, none are strictly required (the
    runtime extern-const values are already populated correctly).
+
+## Rebuilding after (re)applying patches
+
+Cargo caches build-std artifacts under each workload's
+`target/<triple>/debug/build/std/`. If the std sources under the
+rustup sysroot are patched or re-patched after a workload has already
+been built, cargo may keep reporting `Fresh std` and relink the old
+artifacts. Force a std rebuild with:
+
+```
+rm -rf target/<triple>/debug/build/std
+```
+
+The `gcc-linker-wrapper.py` in each workload also expands rustc `@file`
+response files (used for long link lines on Windows) and hands the
+final link to cosmocc's cross-gcc through a response file of its own
+when the command line would exceed the Windows 32K limit. After
+`apelink`, run cosmocc's `fixupobj` on each `*.com.dbg` first — rustc
+links do not produce the zip EOCD trailer `apelink` looks for.

@@ -1,135 +1,503 @@
 --- a/library/std/src/sys/io/error/unix.rs
 +++ b/library/std/src/sys/io/error/unix.rs
-@@ -93,11 +93,75 @@
-     }
- }
- 
-+// cosmo patch: cosmopolitan does not normalise the numeric value of
-+// `errno` across host OSes — on macOS/FreeBSD/OpenBSD/Windows the
-+// value stored in the thread-local `errno` is the *native* OS's
-+// number, while `libc::E*` in a Linux-musl build still holds the
-+// Linux-musl compile-time values. Those disagree (e.g. EAGAIN=11 on
-+// Linux, 35 on macOS), which makes std's match-on-errno misclassify
-+// errors across the board (see F-002 in FINDINGS.md).
+@@ -49,7 +49,8 @@
+     target_os = "dragonfly",
+     target_os = "vxworks",
+     target_os = "rtems",
+-    target_os = "wasi"
++    target_os = "wasi",
++    cosmo
+ )))]
+ #[inline]
+ pub fn errno() -> i32 {
+@@ -66,10 +67,460 @@
+     target_os = "rtems",
+     target_os = "vxworks",
+     target_os = "wasi",
++    cosmo
+ )))]
+ #[inline]
+ pub fn set_errno(e: i32) {
+     unsafe { *errno_location() = e as c_int }
++}
++
++// cosmo patch: cosmo does not normalise errno numbers across hosts.
++// On Windows the thread-local errno holds winsock/CRT values (e.g.
++// EAGAIN==EWOULDBLOCK==10035, EINPROGRESS==10036) while all Rust code
++// - libc::E* compile-time consts, std's own decode_error_kind match
++// arms, and third-party crates such as tokio/mio/socket2 - expects the
++// Linux-musl numbers this target compiles against (EAGAIN=11,
++// EINPROGRESS=115). Cosmo exports every errno name as a runtime
++// `extern const errno_t` initialised with the host's real value, so we
++// translate at the read/write chokepoint:
 +//
-+// Cosmo's libc exposes every errno name as `extern const errno_t X`
-+// populated at load time with the host OS's actual value. Under
-+// cfg(cosmo) we read those instead of the compile-time libc::E*.
++//   errno()        cosmo -> Linux on every read
++//   set_errno()    Linux -> cosmo on every write
++//   format_error() Linux -> cosmo before strerror_r (C wants host nums)
++//
++// Everything above this layer (raw_os_error(), decode_error_kind(),
++// `e.raw_os_error() == Some(libc::EINPROGRESS)` in crates) therefore
++// sees one consistent Linux numbering on every host of a fat APE.
 +#[cfg(cosmo)]
 +unsafe extern "C" {
-+    #[link_name = "E2BIG"]       static COSMO_E2BIG: libc::c_int;
-+    #[link_name = "EACCES"]      static COSMO_EACCES: libc::c_int;
-+    #[link_name = "EADDRINUSE"]  static COSMO_EADDRINUSE: libc::c_int;
++    #[link_name = "E2BIG"] static COSMO_E2BIG: libc::c_int;
++    #[link_name = "EACCES"] static COSMO_EACCES: libc::c_int;
++    #[link_name = "EADDRINUSE"] static COSMO_EADDRINUSE: libc::c_int;
 +    #[link_name = "EADDRNOTAVAIL"] static COSMO_EADDRNOTAVAIL: libc::c_int;
-+    #[link_name = "EAGAIN"]      static COSMO_EAGAIN: libc::c_int;
-+    #[link_name = "EBUSY"]       static COSMO_EBUSY: libc::c_int;
++    #[link_name = "EADV"] static COSMO_EADV: libc::c_int;
++    #[link_name = "EAFNOSUPPORT"] static COSMO_EAFNOSUPPORT: libc::c_int;
++    #[link_name = "EAGAIN"] static COSMO_EAGAIN: libc::c_int;
++    #[link_name = "EALREADY"] static COSMO_EALREADY: libc::c_int;
++    #[link_name = "EBADE"] static COSMO_EBADE: libc::c_int;
++    #[link_name = "EBADF"] static COSMO_EBADF: libc::c_int;
++    #[link_name = "EBADFD"] static COSMO_EBADFD: libc::c_int;
++    #[link_name = "EBADMSG"] static COSMO_EBADMSG: libc::c_int;
++    #[link_name = "EBADR"] static COSMO_EBADR: libc::c_int;
++    #[link_name = "EBADRQC"] static COSMO_EBADRQC: libc::c_int;
++    #[link_name = "EBADSLT"] static COSMO_EBADSLT: libc::c_int;
++    #[link_name = "EBUSY"] static COSMO_EBUSY: libc::c_int;
++    #[link_name = "ECANCELED"] static COSMO_ECANCELED: libc::c_int;
++    #[link_name = "ECHILD"] static COSMO_ECHILD: libc::c_int;
++    #[link_name = "ECHRNG"] static COSMO_ECHRNG: libc::c_int;
++    #[link_name = "ECOMM"] static COSMO_ECOMM: libc::c_int;
 +    #[link_name = "ECONNABORTED"] static COSMO_ECONNABORTED: libc::c_int;
 +    #[link_name = "ECONNREFUSED"] static COSMO_ECONNREFUSED: libc::c_int;
-+    #[link_name = "ECONNRESET"]  static COSMO_ECONNRESET: libc::c_int;
-+    #[link_name = "EDEADLK"]     static COSMO_EDEADLK: libc::c_int;
-+    #[link_name = "EDQUOT"]      static COSMO_EDQUOT: libc::c_int;
-+    #[link_name = "EEXIST"]      static COSMO_EEXIST: libc::c_int;
-+    #[link_name = "EFBIG"]       static COSMO_EFBIG: libc::c_int;
++    #[link_name = "ECONNRESET"] static COSMO_ECONNRESET: libc::c_int;
++    #[link_name = "EDEADLK"] static COSMO_EDEADLK: libc::c_int;
++    #[link_name = "EDESTADDRREQ"] static COSMO_EDESTADDRREQ: libc::c_int;
++    #[link_name = "EDOM"] static COSMO_EDOM: libc::c_int;
++    #[link_name = "EDOTDOT"] static COSMO_EDOTDOT: libc::c_int;
++    #[link_name = "EDQUOT"] static COSMO_EDQUOT: libc::c_int;
++    #[link_name = "EEXIST"] static COSMO_EEXIST: libc::c_int;
++    #[link_name = "EFAULT"] static COSMO_EFAULT: libc::c_int;
++    #[link_name = "EFBIG"] static COSMO_EFBIG: libc::c_int;
++    #[link_name = "EHOSTDOWN"] static COSMO_EHOSTDOWN: libc::c_int;
 +    #[link_name = "EHOSTUNREACH"] static COSMO_EHOSTUNREACH: libc::c_int;
++    #[link_name = "EHWPOISON"] static COSMO_EHWPOISON: libc::c_int;
++    #[link_name = "EIDRM"] static COSMO_EIDRM: libc::c_int;
++    #[link_name = "EILSEQ"] static COSMO_EILSEQ: libc::c_int;
 +    #[link_name = "EINPROGRESS"] static COSMO_EINPROGRESS: libc::c_int;
-+    #[link_name = "EINTR"]       static COSMO_EINTR: libc::c_int;
-+    #[link_name = "EINVAL"]      static COSMO_EINVAL: libc::c_int;
-+    #[link_name = "EISDIR"]      static COSMO_EISDIR: libc::c_int;
-+    #[link_name = "ELOOP"]       static COSMO_ELOOP: libc::c_int;
-+    #[link_name = "EMLINK"]      static COSMO_EMLINK: libc::c_int;
++    #[link_name = "EINTR"] static COSMO_EINTR: libc::c_int;
++    #[link_name = "EINVAL"] static COSMO_EINVAL: libc::c_int;
++    #[link_name = "EIO"] static COSMO_EIO: libc::c_int;
++    #[link_name = "EISCONN"] static COSMO_EISCONN: libc::c_int;
++    #[link_name = "EISDIR"] static COSMO_EISDIR: libc::c_int;
++    #[link_name = "EISNAM"] static COSMO_EISNAM: libc::c_int;
++    #[link_name = "EKEYEXPIRED"] static COSMO_EKEYEXPIRED: libc::c_int;
++    #[link_name = "EKEYREJECTED"] static COSMO_EKEYREJECTED: libc::c_int;
++    #[link_name = "EKEYREVOKED"] static COSMO_EKEYREVOKED: libc::c_int;
++    #[link_name = "EL2HLT"] static COSMO_EL2HLT: libc::c_int;
++    #[link_name = "EL2NSYNC"] static COSMO_EL2NSYNC: libc::c_int;
++    #[link_name = "EL3HLT"] static COSMO_EL3HLT: libc::c_int;
++    #[link_name = "EL3RST"] static COSMO_EL3RST: libc::c_int;
++    #[link_name = "ELIBACC"] static COSMO_ELIBACC: libc::c_int;
++    #[link_name = "ELIBBAD"] static COSMO_ELIBBAD: libc::c_int;
++    #[link_name = "ELIBEXEC"] static COSMO_ELIBEXEC: libc::c_int;
++    #[link_name = "ELIBMAX"] static COSMO_ELIBMAX: libc::c_int;
++    #[link_name = "ELIBSCN"] static COSMO_ELIBSCN: libc::c_int;
++    #[link_name = "ELNRNG"] static COSMO_ELNRNG: libc::c_int;
++    #[link_name = "ELOOP"] static COSMO_ELOOP: libc::c_int;
++    #[link_name = "EMEDIUMTYPE"] static COSMO_EMEDIUMTYPE: libc::c_int;
++    #[link_name = "EMFILE"] static COSMO_EMFILE: libc::c_int;
++    #[link_name = "EMLINK"] static COSMO_EMLINK: libc::c_int;
++    #[link_name = "EMSGSIZE"] static COSMO_EMSGSIZE: libc::c_int;
++    #[link_name = "EMULTIHOP"] static COSMO_EMULTIHOP: libc::c_int;
 +    #[link_name = "ENAMETOOLONG"] static COSMO_ENAMETOOLONG: libc::c_int;
-+    #[link_name = "ENETDOWN"]    static COSMO_ENETDOWN: libc::c_int;
++    #[link_name = "ENAVAIL"] static COSMO_ENAVAIL: libc::c_int;
++    #[link_name = "ENETDOWN"] static COSMO_ENETDOWN: libc::c_int;
++    #[link_name = "ENETRESET"] static COSMO_ENETRESET: libc::c_int;
 +    #[link_name = "ENETUNREACH"] static COSMO_ENETUNREACH: libc::c_int;
-+    #[link_name = "ENOENT"]      static COSMO_ENOENT: libc::c_int;
-+    #[link_name = "ENOMEM"]      static COSMO_ENOMEM: libc::c_int;
-+    #[link_name = "ENOSPC"]      static COSMO_ENOSPC: libc::c_int;
-+    #[link_name = "ENOSYS"]      static COSMO_ENOSYS: libc::c_int;
-+    #[link_name = "ENOTCONN"]    static COSMO_ENOTCONN: libc::c_int;
-+    #[link_name = "ENOTDIR"]     static COSMO_ENOTDIR: libc::c_int;
-+    #[link_name = "ENOTEMPTY"]   static COSMO_ENOTEMPTY: libc::c_int;
-+    #[link_name = "EOPNOTSUPP"]  static COSMO_EOPNOTSUPP: libc::c_int;
-+    #[link_name = "EPERM"]       static COSMO_EPERM: libc::c_int;
-+    #[link_name = "EPIPE"]       static COSMO_EPIPE: libc::c_int;
-+    #[link_name = "EROFS"]       static COSMO_EROFS: libc::c_int;
-+    #[link_name = "ESPIPE"]      static COSMO_ESPIPE: libc::c_int;
-+    #[link_name = "ESTALE"]      static COSMO_ESTALE: libc::c_int;
-+    #[link_name = "ETIMEDOUT"]   static COSMO_ETIMEDOUT: libc::c_int;
-+    #[link_name = "ETXTBSY"]     static COSMO_ETXTBSY: libc::c_int;
-+    #[link_name = "EXDEV"]       static COSMO_EXDEV: libc::c_int;
++    #[link_name = "ENFILE"] static COSMO_ENFILE: libc::c_int;
++    #[link_name = "ENOANO"] static COSMO_ENOANO: libc::c_int;
++    #[link_name = "ENOATTR"] static COSMO_ENOATTR: libc::c_int;
++    #[link_name = "ENOBUFS"] static COSMO_ENOBUFS: libc::c_int;
++    #[link_name = "ENOCSI"] static COSMO_ENOCSI: libc::c_int;
++    #[link_name = "ENODATA"] static COSMO_ENODATA: libc::c_int;
++    #[link_name = "ENODEV"] static COSMO_ENODEV: libc::c_int;
++    #[link_name = "ENOENT"] static COSMO_ENOENT: libc::c_int;
++    #[link_name = "ENOEXEC"] static COSMO_ENOEXEC: libc::c_int;
++    #[link_name = "ENOKEY"] static COSMO_ENOKEY: libc::c_int;
++    #[link_name = "ENOLCK"] static COSMO_ENOLCK: libc::c_int;
++    #[link_name = "ENOLINK"] static COSMO_ENOLINK: libc::c_int;
++    #[link_name = "ENOMEDIUM"] static COSMO_ENOMEDIUM: libc::c_int;
++    #[link_name = "ENOMEM"] static COSMO_ENOMEM: libc::c_int;
++    #[link_name = "ENOMSG"] static COSMO_ENOMSG: libc::c_int;
++    #[link_name = "ENONET"] static COSMO_ENONET: libc::c_int;
++    #[link_name = "ENOPKG"] static COSMO_ENOPKG: libc::c_int;
++    #[link_name = "ENOPROTOOPT"] static COSMO_ENOPROTOOPT: libc::c_int;
++    #[link_name = "ENOSPC"] static COSMO_ENOSPC: libc::c_int;
++    #[link_name = "ENOSR"] static COSMO_ENOSR: libc::c_int;
++    #[link_name = "ENOSTR"] static COSMO_ENOSTR: libc::c_int;
++    #[link_name = "ENOSYS"] static COSMO_ENOSYS: libc::c_int;
++    #[link_name = "ENOTBLK"] static COSMO_ENOTBLK: libc::c_int;
++    #[link_name = "ENOTCONN"] static COSMO_ENOTCONN: libc::c_int;
++    #[link_name = "ENOTDIR"] static COSMO_ENOTDIR: libc::c_int;
++    #[link_name = "ENOTEMPTY"] static COSMO_ENOTEMPTY: libc::c_int;
++    #[link_name = "ENOTNAM"] static COSMO_ENOTNAM: libc::c_int;
++    #[link_name = "ENOTRECOVERABLE"] static COSMO_ENOTRECOVERABLE: libc::c_int;
++    #[link_name = "ENOTSOCK"] static COSMO_ENOTSOCK: libc::c_int;
++    #[link_name = "ENOTSUP"] static COSMO_ENOTSUP: libc::c_int;
++    #[link_name = "ENOTTY"] static COSMO_ENOTTY: libc::c_int;
++    #[link_name = "ENOTUNIQ"] static COSMO_ENOTUNIQ: libc::c_int;
++    #[link_name = "ENXIO"] static COSMO_ENXIO: libc::c_int;
++    #[link_name = "EOPNOTSUPP"] static COSMO_EOPNOTSUPP: libc::c_int;
++    #[link_name = "EOVERFLOW"] static COSMO_EOVERFLOW: libc::c_int;
++    #[link_name = "EOWNERDEAD"] static COSMO_EOWNERDEAD: libc::c_int;
++    #[link_name = "EPERM"] static COSMO_EPERM: libc::c_int;
++    #[link_name = "EPFNOSUPPORT"] static COSMO_EPFNOSUPPORT: libc::c_int;
++    #[link_name = "EPIPE"] static COSMO_EPIPE: libc::c_int;
++    #[link_name = "EPROTO"] static COSMO_EPROTO: libc::c_int;
++    #[link_name = "EPROTONOSUPPORT"] static COSMO_EPROTONOSUPPORT: libc::c_int;
++    #[link_name = "EPROTOTYPE"] static COSMO_EPROTOTYPE: libc::c_int;
++    #[link_name = "ERANGE"] static COSMO_ERANGE: libc::c_int;
++    #[link_name = "EREMCHG"] static COSMO_EREMCHG: libc::c_int;
++    #[link_name = "EREMOTE"] static COSMO_EREMOTE: libc::c_int;
++    #[link_name = "EREMOTEIO"] static COSMO_EREMOTEIO: libc::c_int;
++    #[link_name = "ERESTART"] static COSMO_ERESTART: libc::c_int;
++    #[link_name = "ERFKILL"] static COSMO_ERFKILL: libc::c_int;
++    #[link_name = "EROFS"] static COSMO_EROFS: libc::c_int;
++    #[link_name = "ESHUTDOWN"] static COSMO_ESHUTDOWN: libc::c_int;
++    #[link_name = "ESOCKTNOSUPPORT"] static COSMO_ESOCKTNOSUPPORT: libc::c_int;
++    #[link_name = "ESPIPE"] static COSMO_ESPIPE: libc::c_int;
++    #[link_name = "ESRCH"] static COSMO_ESRCH: libc::c_int;
++    #[link_name = "ESRMNT"] static COSMO_ESRMNT: libc::c_int;
++    #[link_name = "ESTALE"] static COSMO_ESTALE: libc::c_int;
++    #[link_name = "ESTRPIPE"] static COSMO_ESTRPIPE: libc::c_int;
++    #[link_name = "ETIME"] static COSMO_ETIME: libc::c_int;
++    #[link_name = "ETIMEDOUT"] static COSMO_ETIMEDOUT: libc::c_int;
++    #[link_name = "ETOOMANYREFS"] static COSMO_ETOOMANYREFS: libc::c_int;
++    #[link_name = "ETXTBSY"] static COSMO_ETXTBSY: libc::c_int;
++    #[link_name = "EUCLEAN"] static COSMO_EUCLEAN: libc::c_int;
++    #[link_name = "EUNATCH"] static COSMO_EUNATCH: libc::c_int;
++    #[link_name = "EUSERS"] static COSMO_EUSERS: libc::c_int;
++    #[link_name = "EXDEV"] static COSMO_EXDEV: libc::c_int;
++    #[link_name = "EXFULL"] static COSMO_EXFULL: libc::c_int;
 +}
 +
-+#[cfg(not(cosmo))]
- #[inline]
- pub fn is_interrupted(errno: i32) -> bool {
-     errno == libc::EINTR
- }
- 
 +#[cfg(cosmo)]
 +#[inline]
-+pub fn is_interrupted(errno: i32) -> bool {
-+    // SAFETY (cosmo patch): COSMO_EINTR is an extern static populated
-+    // by cosmo's libc at load time.
-+    errno == unsafe { COSMO_EINTR }
++fn cosmo_to_linux(e: i32) -> i32 {
++    // SAFETY: the COSMO_* symbols are `extern const` values cosmo
++    // populates at load time; reading them is always safe.
++    unsafe {
++        if e == COSMO_E2BIG { return libc::E2BIG; }
++        if e == COSMO_EACCES { return libc::EACCES; }
++        if e == COSMO_EADDRINUSE { return libc::EADDRINUSE; }
++        if e == COSMO_EADDRNOTAVAIL { return libc::EADDRNOTAVAIL; }
++        if e == COSMO_EADV { return libc::EADV; }
++        if e == COSMO_EAFNOSUPPORT { return libc::EAFNOSUPPORT; }
++        if e == COSMO_EAGAIN { return libc::EAGAIN; }
++        if e == COSMO_EALREADY { return libc::EALREADY; }
++        if e == COSMO_EBADE { return libc::EBADE; }
++        if e == COSMO_EBADF { return libc::EBADF; }
++        if e == COSMO_EBADFD { return libc::EBADFD; }
++        if e == COSMO_EBADMSG { return libc::EBADMSG; }
++        if e == COSMO_EBADR { return libc::EBADR; }
++        if e == COSMO_EBADRQC { return libc::EBADRQC; }
++        if e == COSMO_EBADSLT { return libc::EBADSLT; }
++        if e == COSMO_EBUSY { return libc::EBUSY; }
++        if e == COSMO_ECANCELED { return libc::ECANCELED; }
++        if e == COSMO_ECHILD { return libc::ECHILD; }
++        if e == COSMO_ECHRNG { return libc::ECHRNG; }
++        if e == COSMO_ECOMM { return libc::ECOMM; }
++        if e == COSMO_ECONNABORTED { return libc::ECONNABORTED; }
++        if e == COSMO_ECONNREFUSED { return libc::ECONNREFUSED; }
++        if e == COSMO_ECONNRESET { return libc::ECONNRESET; }
++        if e == COSMO_EDEADLK { return libc::EDEADLK; }
++        if e == COSMO_EDESTADDRREQ { return libc::EDESTADDRREQ; }
++        if e == COSMO_EDOM { return libc::EDOM; }
++        if e == COSMO_EDOTDOT { return libc::EDOTDOT; }
++        if e == COSMO_EDQUOT { return libc::EDQUOT; }
++        if e == COSMO_EEXIST { return libc::EEXIST; }
++        if e == COSMO_EFAULT { return libc::EFAULT; }
++        if e == COSMO_EFBIG { return libc::EFBIG; }
++        if e == COSMO_EHOSTDOWN { return libc::EHOSTDOWN; }
++        if e == COSMO_EHOSTUNREACH { return libc::EHOSTUNREACH; }
++        if e == COSMO_EHWPOISON { return libc::EHWPOISON; }
++        if e == COSMO_EIDRM { return libc::EIDRM; }
++        if e == COSMO_EILSEQ { return libc::EILSEQ; }
++        if e == COSMO_EINPROGRESS { return libc::EINPROGRESS; }
++        if e == COSMO_EINTR { return libc::EINTR; }
++        if e == COSMO_EINVAL { return libc::EINVAL; }
++        if e == COSMO_EIO { return libc::EIO; }
++        if e == COSMO_EISCONN { return libc::EISCONN; }
++        if e == COSMO_EISDIR { return libc::EISDIR; }
++        if e == COSMO_EISNAM { return libc::EISNAM; }
++        if e == COSMO_EKEYEXPIRED { return libc::EKEYEXPIRED; }
++        if e == COSMO_EKEYREJECTED { return libc::EKEYREJECTED; }
++        if e == COSMO_EKEYREVOKED { return libc::EKEYREVOKED; }
++        if e == COSMO_EL2HLT { return libc::EL2HLT; }
++        if e == COSMO_EL2NSYNC { return libc::EL2NSYNC; }
++        if e == COSMO_EL3HLT { return libc::EL3HLT; }
++        if e == COSMO_EL3RST { return libc::EL3RST; }
++        if e == COSMO_ELIBACC { return libc::ELIBACC; }
++        if e == COSMO_ELIBBAD { return libc::ELIBBAD; }
++        if e == COSMO_ELIBEXEC { return libc::ELIBEXEC; }
++        if e == COSMO_ELIBMAX { return libc::ELIBMAX; }
++        if e == COSMO_ELIBSCN { return libc::ELIBSCN; }
++        if e == COSMO_ELNRNG { return libc::ELNRNG; }
++        if e == COSMO_ELOOP { return libc::ELOOP; }
++        if e == COSMO_EMEDIUMTYPE { return libc::EMEDIUMTYPE; }
++        if e == COSMO_EMFILE { return libc::EMFILE; }
++        if e == COSMO_EMLINK { return libc::EMLINK; }
++        if e == COSMO_EMSGSIZE { return libc::EMSGSIZE; }
++        if e == COSMO_EMULTIHOP { return libc::EMULTIHOP; }
++        if e == COSMO_ENAMETOOLONG { return libc::ENAMETOOLONG; }
++        if e == COSMO_ENAVAIL { return libc::ENAVAIL; }
++        if e == COSMO_ENETDOWN { return libc::ENETDOWN; }
++        if e == COSMO_ENETRESET { return libc::ENETRESET; }
++        if e == COSMO_ENETUNREACH { return libc::ENETUNREACH; }
++        if e == COSMO_ENFILE { return libc::ENFILE; }
++        if e == COSMO_ENOANO { return libc::ENOANO; }
++        if e == COSMO_ENOATTR { return libc::ENOATTR; }
++        if e == COSMO_ENOBUFS { return libc::ENOBUFS; }
++        if e == COSMO_ENOCSI { return libc::ENOCSI; }
++        if e == COSMO_ENODATA { return libc::ENODATA; }
++        if e == COSMO_ENODEV { return libc::ENODEV; }
++        if e == COSMO_ENOENT { return libc::ENOENT; }
++        if e == COSMO_ENOEXEC { return libc::ENOEXEC; }
++        if e == COSMO_ENOKEY { return libc::ENOKEY; }
++        if e == COSMO_ENOLCK { return libc::ENOLCK; }
++        if e == COSMO_ENOLINK { return libc::ENOLINK; }
++        if e == COSMO_ENOMEDIUM { return libc::ENOMEDIUM; }
++        if e == COSMO_ENOMEM { return libc::ENOMEM; }
++        if e == COSMO_ENOMSG { return libc::ENOMSG; }
++        if e == COSMO_ENONET { return libc::ENONET; }
++        if e == COSMO_ENOPKG { return libc::ENOPKG; }
++        if e == COSMO_ENOPROTOOPT { return libc::ENOPROTOOPT; }
++        if e == COSMO_ENOSPC { return libc::ENOSPC; }
++        if e == COSMO_ENOSR { return libc::ENOSR; }
++        if e == COSMO_ENOSTR { return libc::ENOSTR; }
++        if e == COSMO_ENOSYS { return libc::ENOSYS; }
++        if e == COSMO_ENOTBLK { return libc::ENOTBLK; }
++        if e == COSMO_ENOTCONN { return libc::ENOTCONN; }
++        if e == COSMO_ENOTDIR { return libc::ENOTDIR; }
++        if e == COSMO_ENOTEMPTY { return libc::ENOTEMPTY; }
++        if e == COSMO_ENOTNAM { return libc::ENOTNAM; }
++        if e == COSMO_ENOTRECOVERABLE { return libc::ENOTRECOVERABLE; }
++        if e == COSMO_ENOTSOCK { return libc::ENOTSOCK; }
++        if e == COSMO_ENOTSUP { return libc::ENOTSUP; }
++        if e == COSMO_ENOTTY { return libc::ENOTTY; }
++        if e == COSMO_ENOTUNIQ { return libc::ENOTUNIQ; }
++        if e == COSMO_ENXIO { return libc::ENXIO; }
++        if e == COSMO_EOPNOTSUPP { return libc::EOPNOTSUPP; }
++        if e == COSMO_EOVERFLOW { return libc::EOVERFLOW; }
++        if e == COSMO_EOWNERDEAD { return libc::EOWNERDEAD; }
++        if e == COSMO_EPERM { return libc::EPERM; }
++        if e == COSMO_EPFNOSUPPORT { return libc::EPFNOSUPPORT; }
++        if e == COSMO_EPIPE { return libc::EPIPE; }
++        if e == COSMO_EPROTO { return libc::EPROTO; }
++        if e == COSMO_EPROTONOSUPPORT { return libc::EPROTONOSUPPORT; }
++        if e == COSMO_EPROTOTYPE { return libc::EPROTOTYPE; }
++        if e == COSMO_ERANGE { return libc::ERANGE; }
++        if e == COSMO_EREMCHG { return libc::EREMCHG; }
++        if e == COSMO_EREMOTE { return libc::EREMOTE; }
++        if e == COSMO_EREMOTEIO { return libc::EREMOTEIO; }
++        if e == COSMO_ERESTART { return libc::ERESTART; }
++        if e == COSMO_ERFKILL { return libc::ERFKILL; }
++        if e == COSMO_EROFS { return libc::EROFS; }
++        if e == COSMO_ESHUTDOWN { return libc::ESHUTDOWN; }
++        if e == COSMO_ESOCKTNOSUPPORT { return libc::ESOCKTNOSUPPORT; }
++        if e == COSMO_ESPIPE { return libc::ESPIPE; }
++        if e == COSMO_ESRCH { return libc::ESRCH; }
++        if e == COSMO_ESRMNT { return libc::ESRMNT; }
++        if e == COSMO_ESTALE { return libc::ESTALE; }
++        if e == COSMO_ESTRPIPE { return libc::ESTRPIPE; }
++        if e == COSMO_ETIME { return libc::ETIME; }
++        if e == COSMO_ETIMEDOUT { return libc::ETIMEDOUT; }
++        if e == COSMO_ETOOMANYREFS { return libc::ETOOMANYREFS; }
++        if e == COSMO_ETXTBSY { return libc::ETXTBSY; }
++        if e == COSMO_EUCLEAN { return libc::EUCLEAN; }
++        if e == COSMO_EUNATCH { return libc::EUNATCH; }
++        if e == COSMO_EUSERS { return libc::EUSERS; }
++        if e == COSMO_EXDEV { return libc::EXDEV; }
++        if e == COSMO_EXFULL { return libc::EXFULL; }
++    }
++    e
 +}
 +
-+#[cfg(not(cosmo))]
- pub fn decode_error_kind(errno: i32) -> io::ErrorKind {
-     use io::ErrorKind::*;
-     match errno as libc::c_int {
-@@ -150,6 +214,56 @@
-     }
++#[cfg(cosmo)]
++#[inline]
++fn linux_to_cosmo(e: i32) -> i32 {
++    unsafe {
++        if e == libc::E2BIG { return COSMO_E2BIG; }
++        if e == libc::EACCES { return COSMO_EACCES; }
++        if e == libc::EADDRINUSE { return COSMO_EADDRINUSE; }
++        if e == libc::EADDRNOTAVAIL { return COSMO_EADDRNOTAVAIL; }
++        if e == libc::EADV { return COSMO_EADV; }
++        if e == libc::EAFNOSUPPORT { return COSMO_EAFNOSUPPORT; }
++        if e == libc::EAGAIN { return COSMO_EAGAIN; }
++        if e == libc::EALREADY { return COSMO_EALREADY; }
++        if e == libc::EBADE { return COSMO_EBADE; }
++        if e == libc::EBADF { return COSMO_EBADF; }
++        if e == libc::EBADFD { return COSMO_EBADFD; }
++        if e == libc::EBADMSG { return COSMO_EBADMSG; }
++        if e == libc::EBADR { return COSMO_EBADR; }
++        if e == libc::EBADRQC { return COSMO_EBADRQC; }
++        if e == libc::EBADSLT { return COSMO_EBADSLT; }
++        if e == libc::EBUSY { return COSMO_EBUSY; }
++        if e == libc::ECANCELED { return COSMO_ECANCELED; }
++        if e == libc::ECHILD { return COSMO_ECHILD; }
++        if e == libc::ECHRNG { return COSMO_ECHRNG; }
++        if e == libc::ECOMM { return COSMO_ECOMM; }
++        if e == libc::ECONNABORTED { return COSMO_ECONNABORTED; }
++        if e == libc::ECONNREFUSED { return COSMO_ECONNREFUSED; }
++        if e == libc::ECONNRESET { return COSMO_ECONNRESET; }
++        if e == libc::EDEADLK { return COSMO_EDEADLK; }
++        if e == libc::EDESTADDRREQ { return COSMO_EDESTADDRREQ; }
++        if e == libc::EDOM { return COSMO_EDOM; }
++        if e == libc::EDOTDOT { return COSMO_EDOTDOT; }
++        if e == libc::EDQUOT { return COSMO_EDQUOT; }
++        if e == libc::EEXIST { return COSMO_EEXIST; }
++        if e == libc::EFAULT { return COSMO_EFAULT; }
++        if e == libc::EFBIG { return COSMO_EFBIG; }
++        if e == libc::EHOSTDOWN { return COSMO_EHOSTDOWN; }
++        if e == libc::EHOSTUNREACH { return COSMO_EHOSTUNREACH; }
++        if e == libc::EHWPOISON { return COSMO_EHWPOISON; }
++        if e == libc::EIDRM { return COSMO_EIDRM; }
++        if e == libc::EILSEQ { return COSMO_EILSEQ; }
++        if e == libc::EINPROGRESS { return COSMO_EINPROGRESS; }
++        if e == libc::EINTR { return COSMO_EINTR; }
++        if e == libc::EINVAL { return COSMO_EINVAL; }
++        if e == libc::EIO { return COSMO_EIO; }
++        if e == libc::EISCONN { return COSMO_EISCONN; }
++        if e == libc::EISDIR { return COSMO_EISDIR; }
++        if e == libc::EISNAM { return COSMO_EISNAM; }
++        if e == libc::EKEYEXPIRED { return COSMO_EKEYEXPIRED; }
++        if e == libc::EKEYREJECTED { return COSMO_EKEYREJECTED; }
++        if e == libc::EKEYREVOKED { return COSMO_EKEYREVOKED; }
++        if e == libc::EL2HLT { return COSMO_EL2HLT; }
++        if e == libc::EL2NSYNC { return COSMO_EL2NSYNC; }
++        if e == libc::EL3HLT { return COSMO_EL3HLT; }
++        if e == libc::EL3RST { return COSMO_EL3RST; }
++        if e == libc::ELIBACC { return COSMO_ELIBACC; }
++        if e == libc::ELIBBAD { return COSMO_ELIBBAD; }
++        if e == libc::ELIBEXEC { return COSMO_ELIBEXEC; }
++        if e == libc::ELIBMAX { return COSMO_ELIBMAX; }
++        if e == libc::ELIBSCN { return COSMO_ELIBSCN; }
++        if e == libc::ELNRNG { return COSMO_ELNRNG; }
++        if e == libc::ELOOP { return COSMO_ELOOP; }
++        if e == libc::EMEDIUMTYPE { return COSMO_EMEDIUMTYPE; }
++        if e == libc::EMFILE { return COSMO_EMFILE; }
++        if e == libc::EMLINK { return COSMO_EMLINK; }
++        if e == libc::EMSGSIZE { return COSMO_EMSGSIZE; }
++        if e == libc::EMULTIHOP { return COSMO_EMULTIHOP; }
++        if e == libc::ENAMETOOLONG { return COSMO_ENAMETOOLONG; }
++        if e == libc::ENAVAIL { return COSMO_ENAVAIL; }
++        if e == libc::ENETDOWN { return COSMO_ENETDOWN; }
++        if e == libc::ENETRESET { return COSMO_ENETRESET; }
++        if e == libc::ENETUNREACH { return COSMO_ENETUNREACH; }
++        if e == libc::ENFILE { return COSMO_ENFILE; }
++        if e == libc::ENOANO { return COSMO_ENOANO; }
++        if e == libc::ENOATTR { return COSMO_ENOATTR; }
++        if e == libc::ENOBUFS { return COSMO_ENOBUFS; }
++        if e == libc::ENOCSI { return COSMO_ENOCSI; }
++        if e == libc::ENODATA { return COSMO_ENODATA; }
++        if e == libc::ENODEV { return COSMO_ENODEV; }
++        if e == libc::ENOENT { return COSMO_ENOENT; }
++        if e == libc::ENOEXEC { return COSMO_ENOEXEC; }
++        if e == libc::ENOKEY { return COSMO_ENOKEY; }
++        if e == libc::ENOLCK { return COSMO_ENOLCK; }
++        if e == libc::ENOLINK { return COSMO_ENOLINK; }
++        if e == libc::ENOMEDIUM { return COSMO_ENOMEDIUM; }
++        if e == libc::ENOMEM { return COSMO_ENOMEM; }
++        if e == libc::ENOMSG { return COSMO_ENOMSG; }
++        if e == libc::ENONET { return COSMO_ENONET; }
++        if e == libc::ENOPKG { return COSMO_ENOPKG; }
++        if e == libc::ENOPROTOOPT { return COSMO_ENOPROTOOPT; }
++        if e == libc::ENOSPC { return COSMO_ENOSPC; }
++        if e == libc::ENOSR { return COSMO_ENOSR; }
++        if e == libc::ENOSTR { return COSMO_ENOSTR; }
++        if e == libc::ENOSYS { return COSMO_ENOSYS; }
++        if e == libc::ENOTBLK { return COSMO_ENOTBLK; }
++        if e == libc::ENOTCONN { return COSMO_ENOTCONN; }
++        if e == libc::ENOTDIR { return COSMO_ENOTDIR; }
++        if e == libc::ENOTEMPTY { return COSMO_ENOTEMPTY; }
++        if e == libc::ENOTNAM { return COSMO_ENOTNAM; }
++        if e == libc::ENOTRECOVERABLE { return COSMO_ENOTRECOVERABLE; }
++        if e == libc::ENOTSOCK { return COSMO_ENOTSOCK; }
++        if e == libc::ENOTSUP { return COSMO_ENOTSUP; }
++        if e == libc::ENOTTY { return COSMO_ENOTTY; }
++        if e == libc::ENOTUNIQ { return COSMO_ENOTUNIQ; }
++        if e == libc::ENXIO { return COSMO_ENXIO; }
++        if e == libc::EOPNOTSUPP { return COSMO_EOPNOTSUPP; }
++        if e == libc::EOVERFLOW { return COSMO_EOVERFLOW; }
++        if e == libc::EOWNERDEAD { return COSMO_EOWNERDEAD; }
++        if e == libc::EPERM { return COSMO_EPERM; }
++        if e == libc::EPFNOSUPPORT { return COSMO_EPFNOSUPPORT; }
++        if e == libc::EPIPE { return COSMO_EPIPE; }
++        if e == libc::EPROTO { return COSMO_EPROTO; }
++        if e == libc::EPROTONOSUPPORT { return COSMO_EPROTONOSUPPORT; }
++        if e == libc::EPROTOTYPE { return COSMO_EPROTOTYPE; }
++        if e == libc::ERANGE { return COSMO_ERANGE; }
++        if e == libc::EREMCHG { return COSMO_EREMCHG; }
++        if e == libc::EREMOTE { return COSMO_EREMOTE; }
++        if e == libc::EREMOTEIO { return COSMO_EREMOTEIO; }
++        if e == libc::ERESTART { return COSMO_ERESTART; }
++        if e == libc::ERFKILL { return COSMO_ERFKILL; }
++        if e == libc::EROFS { return COSMO_EROFS; }
++        if e == libc::ESHUTDOWN { return COSMO_ESHUTDOWN; }
++        if e == libc::ESOCKTNOSUPPORT { return COSMO_ESOCKTNOSUPPORT; }
++        if e == libc::ESPIPE { return COSMO_ESPIPE; }
++        if e == libc::ESRCH { return COSMO_ESRCH; }
++        if e == libc::ESRMNT { return COSMO_ESRMNT; }
++        if e == libc::ESTALE { return COSMO_ESTALE; }
++        if e == libc::ESTRPIPE { return COSMO_ESTRPIPE; }
++        if e == libc::ETIME { return COSMO_ETIME; }
++        if e == libc::ETIMEDOUT { return COSMO_ETIMEDOUT; }
++        if e == libc::ETOOMANYREFS { return COSMO_ETOOMANYREFS; }
++        if e == libc::ETXTBSY { return COSMO_ETXTBSY; }
++        if e == libc::EUCLEAN { return COSMO_EUCLEAN; }
++        if e == libc::EUNATCH { return COSMO_EUNATCH; }
++        if e == libc::EUSERS { return COSMO_EUSERS; }
++        if e == libc::EXDEV { return COSMO_EXDEV; }
++        if e == libc::EXFULL { return COSMO_EXFULL; }
++    }
++    e
++}
++
++/// Returns the platform-specific value of errno
++#[cfg(cosmo)]
++#[inline]
++pub fn errno() -> i32 {
++    cosmo_to_linux(unsafe { (*errno_location()) as i32 })
++}
++
++/// Sets the platform-specific value of errno
++#[cfg(cosmo)]
++#[inline]
++pub fn set_errno(e: i32) {
++    unsafe { *errno_location() = linux_to_cosmo(e) as c_int }
  }
  
-+#[cfg(cosmo)]
-+pub fn decode_error_kind(errno: i32) -> io::ErrorKind {
-+    use io::ErrorKind::*;
-+    // SAFETY (cosmo patch): all COSMO_E* are extern const errno_t
-+    // symbols in cosmo's libc, initialised to the host OS's numeric
-+    // value at load time. Reading is always safe.
-+    let e = errno as libc::c_int;
-+    unsafe {
-+        if e == COSMO_E2BIG { return ArgumentListTooLong; }
-+        if e == COSMO_EADDRINUSE { return AddrInUse; }
-+        if e == COSMO_EADDRNOTAVAIL { return AddrNotAvailable; }
-+        if e == COSMO_EBUSY { return ResourceBusy; }
-+        if e == COSMO_ECONNABORTED { return ConnectionAborted; }
-+        if e == COSMO_ECONNREFUSED { return ConnectionRefused; }
-+        if e == COSMO_ECONNRESET { return ConnectionReset; }
-+        if e == COSMO_EDEADLK { return Deadlock; }
-+        if e == COSMO_EDQUOT { return QuotaExceeded; }
-+        if e == COSMO_EEXIST { return AlreadyExists; }
-+        if e == COSMO_EFBIG { return FileTooLarge; }
-+        if e == COSMO_EHOSTUNREACH { return HostUnreachable; }
-+        if e == COSMO_EINTR { return Interrupted; }
-+        if e == COSMO_EINVAL { return InvalidInput; }
-+        if e == COSMO_EISDIR { return IsADirectory; }
-+        if e == COSMO_ELOOP { return FilesystemLoop; }
-+        if e == COSMO_ENOENT { return NotFound; }
-+        if e == COSMO_ENOMEM { return OutOfMemory; }
-+        if e == COSMO_ENOSPC { return StorageFull; }
-+        if e == COSMO_ENOSYS { return Unsupported; }
-+        if e == COSMO_EMLINK { return TooManyLinks; }
-+        if e == COSMO_ENAMETOOLONG { return InvalidFilename; }
-+        if e == COSMO_ENETDOWN { return NetworkDown; }
-+        if e == COSMO_ENETUNREACH { return NetworkUnreachable; }
-+        if e == COSMO_ENOTCONN { return NotConnected; }
-+        if e == COSMO_ENOTDIR { return NotADirectory; }
-+        if e == COSMO_ENOTEMPTY { return DirectoryNotEmpty; }
-+        if e == COSMO_EPIPE { return BrokenPipe; }
-+        if e == COSMO_EROFS { return ReadOnlyFilesystem; }
-+        if e == COSMO_ESPIPE { return NotSeekable; }
-+        if e == COSMO_ESTALE { return StaleNetworkFileHandle; }
-+        if e == COSMO_ETIMEDOUT { return TimedOut; }
-+        if e == COSMO_ETXTBSY { return ExecutableFileBusy; }
-+        if e == COSMO_EXDEV { return CrossesDevices; }
-+        if e == COSMO_EINPROGRESS { return InProgress; }
-+        if e == COSMO_EOPNOTSUPP { return Unsupported; }
-+        if e == COSMO_EACCES || e == COSMO_EPERM { return PermissionDenied; }
-+        if e == COSMO_EAGAIN { return WouldBlock; }
-+    }
-+    Uncategorized
-+}
-+
+ #[cfg(target_os = "vxworks")]
+@@ -196,6 +647,29 @@
  /// Gets a detailed string description for the given error number.
- pub fn error_string(errno: i32) -> String {
-     const TMPBUF_SZ: usize = 128;
+ #[cfg(any(target_family = "unix", target_os = "wasi"))]
+ pub fn format_error(errno: i32, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++    #[cfg(cosmo)]
++    {
++        // cosmo patch: map the Linux-space errno back to cosmo's runtime
++        // value, then call cosmo's strerror_r directly.  Cosmo implements
++        // the GNU variant: it returns a char* pointing at the message
++        // (the caller's buffer), not the POSIX int status std declares.
++        // Reading that pointer as an int turns high worker-thread stack
++        // addresses into a negative "failure" and panics ("strerror_r
++        // failure") even though the message was written fine.
++        let errno = linux_to_cosmo(errno);
++        unsafe extern "C" {
++            #[link_name = "strerror_r"]
++            fn cosmo_strerror_r(
++                errnum: c_int,
++                buf: *mut c_char,
++                buflen: libc::size_t,
++            ) -> *mut c_char;
++        }
++        let mut buf = [0 as c_char; 128];
++        let p = unsafe { cosmo_strerror_r(errno as c_int, buf.as_mut_ptr(), buf.len()) };
++        let p = if p.is_null() { buf.as_ptr() } else { p };
++        return unsafe { write!(f, "{}", CStr::from_ptr(p).display()) };
++    }
+     const TMPBUF_SZ: usize = if cfg!(target_os = "wasi") { 1024 } else { 128 };
+ 
+     unsafe extern "C" {

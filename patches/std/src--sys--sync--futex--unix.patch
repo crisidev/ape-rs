@@ -1,6 +1,6 @@
---- a/library/std/src/sys/pal/unix/futex.rs
-+++ b/library/std/src/sys/pal/unix/futex.rs
-@@ -35,8 +35,10 @@
+--- a/library/std/src/sys/sync/futex/unix.rs
++++ b/library/std/src/sys/sync/futex/unix.rs
+@@ -25,6 +25,8 @@
      // Calculate the timeout as an absolute timespec.
      //
      // Overflows are rounded up to an infinite timeout (None).
@@ -10,9 +10,7 @@
 -        .and_then(|d| Timespec::now(libc::CLOCK_MONOTONIC).checked_add_duration(&d))
 +        .and_then(|d| Timespec::now(clock_monotonic).checked_add_duration(&d))
          .and_then(|t| t.to_timespec());
- 
-     loop {
-@@ -55,7 +57,8 @@
+@@ -45,6 +47,7 @@
                      let umtx_timeout = timespec.map(|t| libc::_umtx_time {
                          _timeout: t,
                          _flags: libc::UMTX_ABSTIME,
@@ -21,4 +19,3 @@
 +                        _clockid: clock_monotonic as u32,
                      });
                      let umtx_timeout_ptr = umtx_timeout.as_ref().map_or(null(), |t| t as *const _);
-                     let umtx_timeout_size = umtx_timeout.as_ref().map_or(0, |t| size_of_val(t));

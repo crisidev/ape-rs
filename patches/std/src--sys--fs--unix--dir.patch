@@ -1,24 +1,34 @@
 --- a/library/std/src/sys/fs/unix/dir.rs
 +++ b/library/std/src/sys/fs/unix/dir.rs
-@@ -42,8 +42,9 @@
-     }
- 
-     pub fn open_with_c(path: &CStr, opts: &OpenOptions) -> io::Result<Self> {
+@@ -102,6 +102,7 @@
+     fn open_with_c(path: &CStr, opts: &OpenOptions) -> io::Result<Self> {
 -        let flags = libc::O_CLOEXEC
 -            | libc::O_DIRECTORY
-+        // SAFETY (cosmo patch): libc::O_CLOEXEC / O_DIRECTORY are extern
-+        // statics populated at load time by libcosmo. Reading is always safe.
++        // SAFETY (cosmo patch): libc::O_CLOEXEC is an extern static
++        // populated at load time by libcosmo.
 +        let flags = unsafe { libc::O_CLOEXEC | libc::O_DIRECTORY }
              | opts.get_access_mode()?
              | opts.get_creation_mode()?
              | (opts.custom_flags as c_int & !libc::O_ACCMODE);
-@@ -52,7 +53,8 @@
+@@ -112,5 +113,6 @@
+     fn open_traversal_c(path: &CStr) -> io::Result<Self> {
+-        let flags = libc::O_CLOEXEC | libc::O_DIRECTORY | TRAVERSE_DIRECTORY;
++        // SAFETY (cosmo patch): libc::O_CLOEXEC is an extern static.
++        let flags = unsafe { libc::O_CLOEXEC | libc::O_DIRECTORY } | TRAVERSE_DIRECTORY;
+         let fd = cvt_r(|| unsafe { open64(path.as_ptr(), flags, 0) })?;
+         Ok(Self(unsafe { OwnedFd::from_raw_fd(fd) }))
      }
- 
-     fn open_file_c(&self, path: &CStr, opts: &OpenOptions) -> io::Result<File> {
+@@ -118,11 +120,12 @@
+     fn open_file_c(
+         &self,
+         path: &CStr,
+         opts: &OpenOptions,
+         extra_flags: c_int,
+     ) -> io::Result<OwnedFd> {
 -        let flags = libc::O_CLOEXEC
 +        // SAFETY (cosmo patch): libc::O_CLOEXEC is an extern static.
 +        let flags = unsafe { libc::O_CLOEXEC }
              | opts.get_access_mode()?
              | opts.get_creation_mode()?
-             | (opts.custom_flags as c_int & !libc::O_ACCMODE);
+             | (opts.custom_flags as c_int & !libc::O_ACCMODE)
+             | extra_flags;

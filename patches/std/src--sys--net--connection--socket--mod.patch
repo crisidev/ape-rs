@@ -1,0 +1,22 @@
+--- a/library/std/src/sys/net/connection/socket/mod.rs
++++ b/library/std/src/sys/net/connection/socket/mod.rs
+@@ -58,6 +58,10 @@
+ 
+ /// Some systems support setting the nonblocking mode upon socket creation, which
+ /// saves a syscall.
++// cosmo patch: libc::SOCK_NONBLOCK is an extern static under cfg(cosmo), so it
++// cannot be read in a const initializer. Treat it as unavailable and use the
++// runtime set_nonblocking fallback below instead.
++#[cfg(not(cosmo))]
+ const SOCK_NONBLOCK: i32 = cfg_select! {
+     any(
+         target_os = "dragonfly",
+@@ -70,6 +74,8 @@
+     ) => c::SOCK_NONBLOCK,
+     _ => 0,
+ };
++#[cfg(cosmo)]
++const SOCK_NONBLOCK: i32 = 0;
+ 
+ cfg_select! {
+     any(

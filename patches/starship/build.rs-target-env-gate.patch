@@ -1,0 +1,21 @@
+--- a/build.rs
++++ b/build.rs
+@@ -9,10 +9,16 @@
+         .hook(gen_presets_hook)
+         .build()?;
+ 
+-    #[cfg(windows)]
+-    {
++    // ape-rs patch: `#[cfg(windows)]` is the *host* cfg, so this block
++    // also runs when cross-compiling from a Windows host to a non-PE
++    // target. Only attach PE resources when the target env actually is
++    // gnu/msvc.
++    if matches!(
++        std::env::var("CARGO_CFG_TARGET_ENV").as_deref(),
++        Ok("gnu") | Ok("msvc")
++    ) {
+         let mut res = winresource::WindowsResource::new();
+         res.set_manifest_file("starship.exe.manifest")
+             .set_icon("media/icon.ico");
+         res.compile()?;
+     }

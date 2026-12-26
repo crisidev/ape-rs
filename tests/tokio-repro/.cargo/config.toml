@@ -1,0 +1,29 @@
+[unstable]
+build-std-features = [""]
+build-std = ["std", "panic_abort"]
+
+[build]
+rustflags = [
+  "--cfg=cosmo",
+  "-Cno-redzone=yes",
+  "--cfg=mio_unsupported_force_poll_poll",
+  "--cfg=mio_unsupported_force_waker_pipe",
+]
+[env]
+CC_x86_64-unknown-linux-cosmo = "C:/Users/hgsty/Desktop/ape-rs/toolchain/cosmocc-4.0.2/bin/x86_64-linux-cosmo-gcc"
+CC_aarch64-unknown-linux-cosmo = "C:/Users/hgsty/Desktop/ape-rs/toolchain/cosmocc-4.0.2/bin/aarch64-linux-cosmo-gcc"
+CXX_x86_64-unknown-linux-cosmo = "C:/Users/hgsty/Desktop/ape-rs/toolchain/cosmocc-4.0.2/bin/x86_64-linux-cosmo-g++"
+CXX_aarch64-unknown-linux-cosmo = "C:/Users/hgsty/Desktop/ape-rs/toolchain/cosmocc-4.0.2/bin/aarch64-linux-cosmo-g++"
+AR_x86_64-unknown-linux-cosmo = "C:/Users/hgsty/Desktop/ape-rs/toolchain/cosmocc-4.0.2/bin/x86_64-linux-cosmo-ar"
+AR_aarch64-unknown-linux-cosmo = "C:/Users/hgsty/Desktop/ape-rs/toolchain/cosmocc-4.0.2/bin/aarch64-linux-cosmo-ar"
+CFLAGS_x86_64-unknown-linux-cosmo = "-D__COSMOPOLITAN__ -D__COSMOCC__ -D__FATCOSMOCC__ -include libc/integral/normalize.inc -fno-pie -nostdinc -isystem C:/Users/hgsty/Desktop/ape-rs/toolchain/cosmocc-4.0.2/include -fportcosmo -fno-semantic-interposition -fno-omit-frame-pointer -fno-optimize-sibling-calls -mno-omit-leaf-frame-pointer -fno-schedule-insns2 -Wno-implicit-int"
+CFLAGS_aarch64-unknown-linux-cosmo = "-D__COSMOPOLITAN__ -D__COSMOCC__ -D__FATCOSMOCC__ -include libc/integral/normalize.inc -fno-pie -nostdinc -isystem C:/Users/hgsty/Desktop/ape-rs/toolchain/cosmocc-4.0.2/include -isystem C:/Users/hgsty/Desktop/ape-rs/toolchain/cosmo-compat/include -DOPENSSL_LINUX -fno-semantic-interposition -fno-omit-frame-pointer -fno-optimize-sibling-calls -mno-omit-leaf-frame-pointer -Wno-implicit-int"
+LDFLAGS_x86_64-unknown-linux-cosmo = "-static -nostdlib -no-pie -fuse-ld=bfd -Wl,-z,noexecstack -Wl,-z,norelro -Wl,--gc-sections"
+LDFLAGS_aarch64-unknown-linux-cosmo = "-static -nostdlib -no-pie -fuse-ld=bfd -Wl,-z,noexecstack -Wl,-z,norelro -Wl,--gc-sections"
+RUSTC_WRAPPER = ""
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
