@@ -1,0 +1,12 @@
+[unstable]
+build-std-features = [""]
+build-std = ["std", "panic_abort"]
+
+[build]
+rustflags = ["--cfg=cosmo", "-Cno-redzone=yes"]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"

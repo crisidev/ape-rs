@@ -1,0 +1,30 @@
+# Build outputs
+target/
+dist/
+__pycache__/
+*.pyc
+*.pyo
+*.tmp
+*.rsp
+*.com
+*.com.dbg
+*.o
+*.a
+
+# Local linker/toolchain state
+.wrapper-stamp
+toolchain/cosmocc-*/
+toolchain/*.zip
+toolchain/cosmo-compat/objcopy-*.exe
+toolchain/cosmo-compat/apetls-thunks.s
+toolchain/cosmo-compat/apetls.map
+
+# Test output
+tests/logs/
+
+# Local session / agent context
+.cortexkit/
+session-ses_*.md
+
+# Local workload checkouts (official upstream sources)
+/workloads/

@@ -1,0 +1,17 @@
+--- a/library/std/src/sys/thread/unix.rs
++++ b/library/std/src/sys/thread/unix.rs
+@@ -462,7 +462,13 @@
+         // Available since glibc 2.12, musl 1.1.16, and uClibc 1.0.20 for Linux,
+         // FreeBSD 12.2 and 13.0, and DragonFly BSD 6.0.
+         let res = libc::pthread_setname_np(libc::pthread_self(), name.as_ptr());
+         // We have no good way of propagating errors here, but in debug-builds let's check that this actually worked.
+-        debug_assert_eq!(res, 0);
++        // cosmo patch: thread naming is best-effort. Some hosts (e.g.
++        // Windows) return an error from pthread_setname_np; std's
++        // debug assert would abort the process.
++        #[cfg(not(cosmo))]
++        debug_assert_eq!(res, 0);
++        #[cfg(cosmo)]
++        let _ = res;
+     }
+ }

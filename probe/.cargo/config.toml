@@ -1,13 +1,18 @@
 [unstable]
 build-std-features = [""]
-build-std = ["std", "panic_abort", "panic_unwind"]
+build-std = ["std", "panic_abort"]
 
 # Enables cfg(cosmo)-gated overrides in our patched libc fork.
 [build]
-rustflags = ["--cfg=cosmo"]
-
+rustflags = ["--cfg=cosmo", "-Cno-redzone=yes"]
 # NOTE: [patch.crates-io] doesn't propagate to std's libc dep under
 # -Z build-std. Instead, we edit rustup's
 #   .../lib/rustlib/src/rust/library/std/Cargo.toml
 # to point its `libc =` dep at a path. Cargo.toml.orig is preserved for
 # restoration; see offsets/ANALYSIS.md.
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
